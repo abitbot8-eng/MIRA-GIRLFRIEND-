@@ -7,12 +7,16 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -20,26 +24,50 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
-      - name: Extract ZIP
+      - name: Install Build Tools
         run: |
-          unzip -q MIRA-AI-SOURCE.zip -d extracted
-          find extracted -name gradlew -type f
+          sdkmanager "platform-tools"
+          sdkmanager "platforms;android-35"
+          sdkmanager "build-tools;35.0.0"
 
-      - name: Build APK
+      - name: Extract MIRA Source ZIP
         run: |
-          PROJECT=$(dirname "$(find extracted -name gradlew -type f | head -n 1)")
-          chmod +x "$PROJECT/gradlew"
-          cd "$PROJECT"
-          ./gradlew --no-daemon assembleDebug
+          ZIP_FILE=$(find . -type f -name "MIRA-AI-SOURCE.zip" -print -quit)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: MIRA-AI-SOURCE.zip not found"
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+      - name: Find Android Project
+        run: |
+          GRADLEW=$(find extracted -type f -name gradlew -print -quit)
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found in ZIP"
+            find extracted -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          chmod +x "$GRADLEW"
+
+      - name: Build Debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MIRA-AI-APK
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           
