@@ -1,3 +1,4 @@
+
 name: Build MIRA AI APK
 
 on:
@@ -71,37 +72,68 @@ jobs:
           elif [ -f "$PROJECT_DIR/app/build.gradle" ]; then
             BUILD_FILE="$PROJECT_DIR/app/build.gradle"
           else
-            echo "ERROR: app/build.gradle not found"
+            echo "ERROR: app Gradle file not found"
             exit 1
           fi
 
           python3 - "$BUILD_FILE" <<'PY'
           import pathlib, re, sys
-
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
 
           if "core-splashscreen" not in s:
-              match = re.search(r'(?m)^(\s*)dependencies\s*\{', s)
-              if not match:
+              m = re.search(r'(?m)^(\s*)dependencies\s*\{', s)
+              if not m:
                   raise SystemExit("ERROR: dependencies block not found")
-
-              indent = match.group(1) + "    "
-              if p.name.endswith(".kts"):
-                  dependency = indent + 'implementation("androidx.core:core-splashscreen:1.0.1")\n'
-              else:
-                  dependency = indent + "implementation 'androidx.core:core-splashscreen:1.0.1'\n"
-
-              s = s[:match.end()] + "\n" + dependency + s[match.end():]
+              indent = m.group(1) + "    "
+              dep = (
+                  indent + 'implementation("androidx.core:core-splashscreen:1.0.1")\n'
+                  if p.name.endswith(".kts")
+                  else indent + "implementation 'androidx.core:core-splashscreen:1.0.1'\n"
+              )
+              s = s[:m.end()] + "\n" + dep + s[m.end():]
               p.write_text(s)
-
-          print("SplashScreen dependency configured in", p)
+          print("SplashScreen dependency checked.")
           PY
 
       - name: Fix Splash Screen Theme Attribute
         run: |
           find "$PROJECT_DIR" -type f -name '*.xml' \
             -exec sed -i 's/android:postSplashScreenTheme/postSplashScreenTheme/g' {} +
+
+      - name: Fix Missing Kotlin dp Imports
+        run: |
+          python3 - "$PROJECT_DIR" <<'PY'
+          import pathlib, sys
+
+          root = pathlib.Path(sys.argv[1])
+          targets = ["CodingScreen.kt", "FilesApps.kt"]
+
+          for name in targets:
+              matches = list(root.rglob(name))
+              if not matches:
+                  raise SystemExit("ERROR: " + name + " not found")
+
+              for p in matches:
+                  s = p.read_text()
+                  if "import androidx.compose.ui.unit.dp" in s:
+                      print(name + ": dp import already exists")
+                      continue
+
+                  lines = s.splitlines(keepends=True)
+                  package_index = next(
+                      (i for i, line in enumerate(lines)
+                       if line.strip().startswith("package ")),
+                      None
+                  )
+                  if package_index is None:
+                      raise SystemExit("ERROR: package declaration missing in " + name)
+
+                  lines.insert(package_index + 1,
+                               "\nimport androidx.compose.ui.unit.dp\n")
+                  p.write_text("".join(lines))
+                  print("Added dp import to", p)
+          PY
 
       - name: Build Debug APK
         run: |
@@ -114,3 +146,4 @@ jobs:
           name: MIRA-AI-APK
           path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          
