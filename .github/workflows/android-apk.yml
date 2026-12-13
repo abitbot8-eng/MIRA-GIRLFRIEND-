@@ -49,10 +49,10 @@ jobs:
 
       - name: Extract MIRA Source ZIP
         run: |
-          if [ ! -f "MIRA-AI-SOURCE.zip" ]; then
+          test -f MIRA-AI-SOURCE.zip || {
             echo "ERROR: MIRA-AI-SOURCE.zip not found"
             exit 1
-          fi
+          }
           mkdir -p extracted
           unzip -q MIRA-AI-SOURCE.zip -d extracted
 
@@ -60,18 +60,24 @@ jobs:
         run: |
           GRADLEW=$(find extracted -type f -name gradlew -print -quit)
           if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew not found inside ZIP"
-            find extracted -maxdepth 5 -type f | head -100
+            echo "ERROR: gradlew not found"
             exit 1
           fi
           PROJECT_DIR=$(dirname "$GRADLEW")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           chmod +x "$GRADLEW"
 
+      - name: Fix Splash Screen Theme Attribute
+        run: |
+          echo "Checking splash screen theme XML..."
+          find "$PROJECT_DIR" -type f -name '*.xml' \
+            -exec sed -i 's/android:postSplashScreenTheme/postSplashScreenTheme/g' {} +
+          echo "Splash screen theme check completed."
+
       - name: Build Debug APK
         run: |
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          ./gradlew --no-daemon clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
